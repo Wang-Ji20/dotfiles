@@ -313,6 +313,20 @@ def kernel_args_steps(machine: dict) -> list[Step]:
     return [Step(f"kernel cmdline: {' '.join(added)} (takes effect next boot)", do)]
 
 
+def kernels_steps(machine: dict) -> list[Step]:
+    """kernels = "...": zypp's multiversion.kernels, i.e. which kernels purge-kernels keeps,
+    set in a drop-in over the vendor default (/usr/etc/zypp/zypp.conf: latest,latest-1,running)."""
+    want = machine.get("kernels")
+    if not want:
+        return []
+    path = Path("/etc/zypp/zypp.conf.d/50-kernels.conf")
+    text = f"[main]\nmultiversion.kernels = {want}\n"
+    if path.exists() and path.read_text() == text:
+        return []
+    return [Step(f"zypp: keep kernels {want} ({path})",
+                 lambda: run(["sudo", "tee", str(path)], input=text, quiet=True))]
+
+
 def polkit_steps(machine: dict) -> list[Step]:
     """polkit = [...]: rule files from system/polkit/ copied into /etc/polkit-1/rules.d/."""
     steps: list[Step] = []
@@ -802,7 +816,7 @@ def main() -> int:
         ("links", lambda: link_steps(spec, backup) + bashrc_step(spec) + bash_login_step(spec) + git_identity_steps(spec, machine) + machine_link_steps(machine)),
         ("system", lambda: (wsl_conf_steps(machine) + zypper_steps(spec, tools) + hostname_steps(machine)
                             + btrfs_quota_steps(machine) + polkit_steps(machine)
-                            + kernel_args_steps(machine)) if machine.get("sudo") else []),
+                            + kernel_args_steps(machine) + kernels_steps(machine)) if machine.get("sudo") else []),
         ("tools", lambda: tool_steps(spec, machine, tools)),
         ("desktop", lambda: kde_steps(spec, machine)),
     ]
